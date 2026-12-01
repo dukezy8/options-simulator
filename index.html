@@ -35,6 +35,8 @@
   .mainnav { display: flex; gap: 8px; margin-bottom: 12px; }
   .mainnav-btn { flex: 1; padding: 10px 0; text-align: center; border-radius: 8px; background: #16202e; border: 1px solid #223145; color: #9fb0c3; cursor: pointer; font-size: 15px; }
   .mainnav-btn.on { background: #f5a623; color: #1a1206; font-weight: 700; border-color: #f5a623; }
+  .mainnav-link { flex: 1; padding: 10px 0; text-align: center; border-radius: 8px; background: #16202e; border: 1px solid #223145; color: #9fb0c3; cursor: pointer; font-size: 15px; text-decoration: none; }
+  .mainnav-link:hover { border-color: #f5a623; color: #f5a623; }
   .art-card { display: block; background: #16202e; border: 1px solid #223145; border-radius: 10px; padding: 14px; margin-bottom: 10px; color: #e6edf3; text-decoration: none; }
   .art-card:hover { border-color: #f5a623; }
   .art-card h3 { font-size: 16px; color: #fff; margin-bottom: 6px; }
@@ -101,6 +103,7 @@
   <nav class="mainnav">
     <button class="mainnav-btn on" data-view="sim">模拟交易</button>
     <button class="mainnav-btn" data-view="articles">文章</button>
+    <a class="mainnav-link" href="/huijin/">份额跟踪</a>
   </nav>
 
   <div id="view-sim">
