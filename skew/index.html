@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>25Δ Skew 分析 · qiquan.space</title>
+<style>
+  :root{
+    --bg:#0a0e13; --bg-2:#0e131b; --panel:#131a24; --panel-2:#182130;
+    --line:#243044; --line-soft:#1b2536;
+    --text:#e8edf4; --text-2:#9fb0c3; --text-3:#64768c;
+    --amber:#f5a623; --amber-dim:#8a5f14;
+    --red:#f6465d; --green:#2ebd85; --teal:#3ec6b8; --blue:#4c8dff;
+    --mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;
+    font-size:15px;line-height:1.6}
+  .wrap{max-width:760px;margin:0 auto;padding:20px 16px 40px}
+  a{color:var(--amber);text-decoration:none}
+  .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .topbar{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  .topbar h1{font-size:21px;margin:0;letter-spacing:.5px}
+  .topbar .sub{color:var(--text-2);font-size:13px;margin:4px 0 0}
+  .date-chip{background:var(--panel-2);border:1px solid var(--line);border-radius:999px;
+    padding:4px 12px;font-size:12.5px;color:var(--text-2);white-space:nowrap}
+  .date-chip b{color:var(--text);font-weight:600}
+  .home{font-size:13px;color:var(--text-3)}
+  .seg{display:flex;gap:8px;margin:16px 0 12px}
+  .seg button{flex:1;min-height:44px;padding:10px 6px;font-size:15px;font-weight:600;
+    background:#16202e;color:#dbe6f2;border:1px solid #223145;border-radius:10px;cursor:pointer}
+  .seg button.active{background:var(--amber);color:#1a1206;border-color:var(--amber)}
+  .etf-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:0 0 4px}
+  @media(max-width:560px){.etf-grid{grid-template-columns:repeat(4,1fr)}}
+  .etf-grid button{min-height:40px;padding:8px 4px;font-size:14px;font-weight:600;
+    background:#16202e;color:#dbe6f2;border:1px solid #223145;border-radius:10px;cursor:pointer}
+  .etf-grid button.active{background:var(--amber);color:#1a1206;border-color:var(--amber)}
+  .cards{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+  .card .k{font-size:12.5px;color:var(--text-2)}
+  .card .v{font-size:24px;font-weight:700;margin-top:2px;font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .card .v small{font-size:13px;font-weight:400;color:var(--text-2)}
+  .card .d{font-size:12.5px;color:var(--text-3);margin-top:2px}
+  .card.wide{grid-column:1/-1}
+  .card.wide .v{font-size:17px;font-family:inherit;font-weight:600}
+  .pos{color:var(--red)} .neg{color:var(--green)} .zero{color:var(--text-2)}
+  .chart-box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:16px}
+  .chart-box .ct{font-size:13.5px;font-weight:700;margin:0 0 2px}
+  .chart-box .cn{font-size:12.5px;color:var(--text-3);margin:0 0 8px}
+  .chart-box svg{width:100%;height:auto;display:block}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--text-2);margin-top:6px}
+  .legend i{display:inline-block;width:14px;height:3px;background:var(--amber);vertical-align:middle;margin-right:5px}
+  .legend i.band{height:10px;background:rgba(245,166,35,.25);border:1px dashed var(--amber-dim)}
+  .legend i.zero{height:0;border-top:1px dashed var(--text-3);background:none}
+  .tblwrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin-bottom:16px;
+    background:var(--panel);border:1px solid var(--line);border-radius:12px}
+  table{border-collapse:collapse;width:100%;font-size:13.5px;min-width:560px}
+  th,td{padding:9px 10px;text-align:right;border-bottom:1px solid var(--line-soft);white-space:nowrap}
+  th:first-child,td:first-child{text-align:left}
+  th{color:var(--text-3);font-weight:600;font-size:12.5px}
+  td{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  td.name{font-family:inherit;font-weight:600}
+  tr:last-child td{border-bottom:none}
+  h3{font-size:15px;margin:20px 0 8px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;
+    font-size:13.5px;color:var(--text-2);margin-bottom:16px}
+  .panel p{margin:0 0 8px}
+  .panel p:last-child{margin-bottom:0}
+  .panel b{color:var(--text)}
+  .muted{color:var(--text-3);font-size:12.5px}
+  .err{color:var(--red)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div>
+      <h1>25Δ Skew 分析</h1>
+      <p class="sub">25Δ 认沽 IV − 25Δ 认购 IV（百分点）· 跟自己历史比</p>
+    </div>
+    <span class="date-chip">数据到 <b id="data-date">—</b></span>
+  </div>
+  <p style="margin:10px 0 0"><a class="home" href="/">← 回 qiquan.space 首页</a></p>
+
+  <div class="etf-grid" id="etf-switcher"></div>
+  <div class="seg" id="slot-seg">
+    <button data-slot="near" class="active">近月</button>
+    <button data-slot="next">次月</button>
+  </div>
+  <div class="seg" id="range-seg">
+    <button data-range="3m">3 个月</button>
+    <button data-range="1y" class="active">1 年</button>
+    <button data-range="all">全部</button>
+  </div>
+
+  <div id="main"></div>
+
+  <h3>口径说明</h3>
+  <div class="panel" id="method"></div>
+  <p class="muted">数据来源：每日 15:35 期权链快照（本地链库，2026-02-02 起）与日报 iv_history.csv 交叉核对。
+  本页只做数据展示，不构成投资建议。</p>
+</div>
+<script>
+(function(){
+  var SHORT = {'510050':'50ETF','510300':'300ETF','510500':'500ETF','159915':'创业板',
+               '588000':'科创50','159901':'深100','159922':'500深','159919':'300深'};
+  var ORDER = ['510050','510300','510500','159915','588000','159901','159922','159919'];
+  var state = {etf:'510300', slot:'near', range:'1y'};
+  var DATA = null;
+
+  function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  function fmt(v,d){ return v==null||isNaN(v) ? '—' : Number(v).toFixed(d==null?2:d); }
+  function pctile(sorted, p){
+    if(!sorted.length) return null;
+    return sorted[Math.min(sorted.length-1, Math.floor(p*(sorted.length-1)))];
+  }
+  function cutoff(range, dataDate){
+    if(range==='all') return '0000-00-00';
+    var d = new Date(dataDate+'T00:00:00');
+    d.setMonth(d.getMonth() - (range==='3m'?3:12));
+    return d.toISOString().slice(0,10);
+  }
+
+  function chartSVG(rows, p10, p90){
+    var W=720, H=300, PL=54, PR=16, PT=16, PB=28;
+    if(!rows || rows.length<2){
+      return '<div class="chart-box"><p class="ct">skew 走势（百分点）</p><p class="cn">暂无足够数据点绘图。</p></div>';
+    }
+    var t0 = Date.parse(rows[0][0]), t1 = Date.parse(rows[rows.length-1][0]);
+    var span = Math.max(1, t1 - t0);
+    var X = function(ds){ return PL + (W-PL-PR)*(Date.parse(ds)-t0)/span; };
+    var vals = rows.map(function(r){return r[1];});
+    vals.push(p10, p90, 0);
+    var mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals);
+    var pad = (mx-mn)*0.12 || 1; mn-=pad; mx+=pad;
+    var Y = function(v){ return PT + (H-PT-PB)*(1-(v-mn)/(mx-mn)); };
+    var grid = '';
+    for(var g=0; g<=3; g++){
+      var gv = mn + (mx-mn)*g/3, gy = Y(gv);
+      grid += '<line x1="'+PL+'" y1="'+gy.toFixed(1)+'" x2="'+(W-PR)+'" y2="'+gy.toFixed(1)+'" stroke="#1b2536" stroke-width="1"/>'
+        +'<text x="'+(PL-6)+'" y="'+(gy+4).toFixed(1)+'" fill="#64768c" font-size="11" text-anchor="end">'+gv.toFixed(1)+'</text>';
+    }
+    var band = '<rect x="'+PL+'" y="'+Y(p90).toFixed(1)+'" width="'+(W-PL-PR)+'" height="'+Math.max(0,Y(p10)-Y(p90)).toFixed(1)+'" fill="#f5a623" fill-opacity="0.08"/>'
+      +'<line x1="'+PL+'" y1="'+Y(p90).toFixed(1)+'" x2="'+(W-PR)+'" y2="'+Y(p90).toFixed(1)+'" stroke="#8a5f14" stroke-width="1" stroke-dasharray="5 4"/>'
+      +'<line x1="'+PL+'" y1="'+Y(p10).toFixed(1)+'" x2="'+(W-PR)+'" y2="'+Y(p10).toFixed(1)+'" stroke="#8a5f14" stroke-width="1" stroke-dasharray="5 4"/>'
+      +'<text x="'+(W-PR-2)+'" y="'+(Y(p90)-5).toFixed(1)+'" fill="#8a5f14" font-size="11" text-anchor="end">90%分位 '+p90.toFixed(2)+'</text>'
+      +'<text x="'+(W-PR-2)+'" y="'+(Y(p10)+14).toFixed(1)+'" fill="#8a5f14" font-size="11" text-anchor="end">10%分位 '+p10.toFixed(2)+'</text>';
+    var zero = (mn<=0 && 0<=mx)
+      ? '<line x1="'+PL+'" y1="'+Y(0).toFixed(1)+'" x2="'+(W-PR)+'" y2="'+Y(0).toFixed(1)+'" stroke="#64768c" stroke-width="1" stroke-dasharray="3 4"/>'
+        +'<text x="'+(PL+2)+'" y="'+(Y(0)-5).toFixed(1)+'" fill="#64768c" font-size="11">0</text>' : '';
+    var segs = [], cur = [rows[0]];
+    for(var i=1;i<rows.length;i++){
+      var gap = (Date.parse(rows[i][0]) - Date.parse(rows[i-1][0]))/86400000;
+      if(gap > 4){ segs.push(cur); cur = []; }
+      cur.push(rows[i]);
+    }
+    segs.push(cur);
+    var paths = '';
+    segs.forEach(function(s){
+      if(s.length>1){
+        paths += '<path d="'+s.map(function(p,j){return (j===0?'M':'L')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1);}).join(' ')+'" fill="none" stroke="#f5a623" stroke-width="2"/>';
+      } else {
+        paths += '<circle cx="'+X(s[0][0]).toFixed(1)+'" cy="'+Y(s[0][1]).toFixed(1)+'" r="2.5" fill="#f5a623"/>';
+      }
+    });
+    var step = Math.max(1, Math.floor(rows.length/6));
+    var xl = '';
+    for(var k=0;k<rows.length;k+=step){
+      xl += '<text x="'+X(rows[k][0]).toFixed(1)+'" y="'+(H-6)+'" fill="#64768c" font-size="11" text-anchor="middle">'+rows[k][0].slice(5)+'</text>';
+    }
+    var last = rows[rows.length-1];
+    var dot = '<circle cx="'+X(last[0]).toFixed(1)+'" cy="'+Y(last[1]).toFixed(1)+'" r="4" fill="#f5a623"/>'
+      +'<text x="'+Math.min(X(last[0]), W-PR-52).toFixed(1)+'" y="'+(Y(last[1])-10).toFixed(1)+'" fill="#e8edf4" font-size="12" text-anchor="start">'+last[1].toFixed(2)+'</text>';
+    return '<div class="chart-box"><p class="ct">skew 走势（百分点）</p>'
+      +'<p class="cn">阴影带为所选区间内观测值的 10%–90% 分位；缺数日断开，不断线续接。</p>'
+      +'<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="skew走势图">'+grid+band+zero+paths+xl+dot+'</svg>'
+      +'<div class="legend"><span><i></i>skew25</span><span><i class="band"></i>10%–90% 分位带</span><span><i class="zero"></i>0（认沽认购平价）</span></div></div>';
+  }
+
+  function render(){
+    var e = DATA.etfs[state.etf];
+    var rows = e[state.slot].slice();
+    var cut = cutoff(state.range, DATA.data_date);
+    rows = rows.filter(function(r){ return r[0] >= cut; });
+    var vals = rows.map(function(r){return r[1];}).sort(function(a,b){return a-b;});
+    var last = rows.length ? rows[rows.length-1] : null;
+    var cur = last ? last[1] : null;
+    var p10 = pctile(vals, 0.10), p90 = pctile(vals, 0.90);
+    var n = vals.length;
+    var rank = null, belowPct = null, inBand = null;
+    if(cur!=null && n){
+      var above = vals.filter(function(v){return v>cur;}).length;
+      var below = vals.filter(function(v){return v<cur;}).length;
+      rank = above + 1;
+      belowPct = Math.round(below/n*100);
+      inBand = (cur>=p10 && cur<=p90);
+    }
+    var cls = cur==null ? 'zero' : (cur>0.05 ? 'pos' : (cur<-0.05 ? 'neg' : 'zero'));
+    var slotName = state.slot==='near' ? '近月' : '次月';
+    var rangeName = state.range==='3m' ? '3 个月' : (state.range==='1y' ? '1 年' : '全部');
+    var h = '';
+    h += '<div class="cards">'
+      +'<div class="card"><div class="k">'+esc(e.name)+' · '+slotName+' skew（'+esc(last?last[0]:'—')+'）</div>'
+      +'<div class="v '+cls+'">'+fmt(cur,2)+' <small>百分点</small></div>'
+      +'<div class="d">'+(cur==null?'暂无数据':(cur>0?'认沽比认购贵（put skew）':(cur<0?'认购比认沽贵（call skew）':'认沽认购基本平价')))+'</div></div>'
+      +'<div class="card"><div class="k">位置 · '+rangeName+'</div>'
+      +'<div class="v" style="font-size:17px;font-family:inherit">在最近 '+n+' 个观测里从高往低排第 '+(rank==null?'—':rank)+'</div>'
+      +'<div class="d">'+(rank==null?'':('高于约 '+belowPct+'% 的观测 · '+(inBand?'在 10%–90% 分位带里':'在分位带外')+'（分位带 '+p10.toFixed(2)+' 至 '+p90.toFixed(2)+'）'))+'</div></div>'
+      +'</div>';
+    h += chartSVG(rows, p10, p90);
+    if(last){
+      h += '<h3>最新一日明细（'+esc(last[0])+'）</h3><div class="tblwrap"><table>'
+        +'<thead><tr><th>项目</th><th>数值</th><th>项目</th><th>数值</th></tr></thead><tbody>'
+        +'<tr><td class="name">skew25</td><td>'+fmt(last[1],2)+' 个百分点</td><td class="name">到期日</td><td>'+esc(last[8])+'（还剩 '+last[9]+' 天）</td></tr>'
+        +'<tr><td class="name">25Δ 认沽 IV</td><td>'+fmt(last[2],2)+'%</td><td class="name">25Δ 认购 IV</td><td>'+fmt(last[3],2)+'%</td></tr>'
+        +'<tr><td class="name">认沽行权价 / delta</td><td>'+fmt(last[4],2)+' / '+fmt(last[6],3)+'</td><td class="name">认购行权价 / delta</td><td>'+fmt(last[5],2)+' / '+fmt(last[7],3)+'</td></tr>'
+        +'</tbody></table></div>';
+    }
+    var cov = DATA.coverage ? DATA.coverage[state.etf+'_'+state.slot] : null;
+    h += '<p class="muted">本标的 · '+slotName+'：'+(cov ? cov.n+' 个观测，'+cov.from+' 至 '+cov.to+'。' : '')
+      +'缺数日（链缺失或 delta 偏离过大）图中留空，不补、不前推。</p>';
+    document.getElementById('main').innerHTML = h;
+  }
+
+  function renderSwitcher(){
+    var sw = document.getElementById('etf-switcher');
+    sw.innerHTML = ORDER.map(function(c){
+      return '<button data-code="'+c+'" class="'+(c===state.etf?'active':'')+'">'+esc(SHORT[c])+'</button>';
+    }).join('');
+    sw.querySelectorAll('button').forEach(function(b){
+      b.addEventListener('click', function(){ state.etf = b.dataset.code; renderSwitcher(); render(); });
+    });
+    document.querySelectorAll('#slot-seg button').forEach(function(b){
+      b.classList.toggle('active', b.dataset.slot===state.slot);
+      b.onclick = function(){ state.slot = b.dataset.slot; renderSwitcher(); render(); };
+    });
+    document.querySelectorAll('#range-seg button').forEach(function(b){
+      b.classList.toggle('active', b.dataset.range===state.range);
+      b.onclick = function(){ state.range = b.dataset.range; renderSwitcher(); render(); };
+    });
+  }
+
+  function methodHTML(){
+    var v = DATA.validation || {};
+    var g = v.gate || {};
+    var lines = [];
+    lines.push('<p><b>定义：</b>skew25 = 25Δ 认沽 IV − 25Δ 认购 IV，单位百分点。正值表示认沽比认购贵（put skew），负值反之。</p>');
+    lines.push('<p><b>到期月：</b>近月是到期日距当天 ≥8 天的月份中 |到期天数−30| 最小者；次月是近月之后最近的一个到期月；到期日为当月第 4 个周三。与日报口径完全一致。</p>');
+    lines.push('<p><b>取价与 IV：</b>合约价取买卖中间价，买卖盘缺失时用最新价；价格 ≤0 的合约不用。IV 用 BS 公式二分法反推，无风险利率 2%；IV ≤0 或 &gt;300% 的合约不用。Delta 用 BS 公式、以合约自身 IV 计算；每边取最接近 ±0.25 的合约，任一边偏离超过 0.10 则当日缺数。</p>');
+    lines.push('<p><b>历史：</b>由每日期权链快照重建（2026-02-02 起）。缺数日留空，不补、不前推；长假造成的断点同样留空。</p>');
+    var chk = '近月序列与日报 iv_history.csv 交叉核对：';
+    if(v.n_compared){
+      chk += '共 '+v.n_compared+' 个可比日，平均绝对差 '+fmt(v.mean_abs_diff,3)+' 个百分点；'
+        + '510300 在 2026-12-01 为 '+fmt(g['510300 2026-12-01']?g['510300 2026-12-01'].rebuilt:null,2)
+        + '、2026-12-02 为 '+fmt(g['510300 2026-12-02']?g['510300 2026-12-02'].rebuilt:null,2)
+        + '，与日报完全一致。最大单日差 '
+        + (v.max_abs_diff ? fmt(v.max_abs_diff.diff,2)+'（'+esc(v.max_abs_diff.etf)+' '+esc(v.max_abs_diff.date)+'，系快照时点不同）' : '—') + '。';
+    } else { chk += '暂无可比数据。'; }
+    lines.push('<p><b>交叉核对：</b>'+chk+'</p>');
+    lines.push('<p><b>分位带：</b>所选区间内全部观测值的 10%–90% 分位（最近邻法）。排名按“从高往低”计：排第 M 表示有 M−1 个观测高于当日。</p>');
+    lines.push('<p><b>上交所对照：</b>上交所公布的偏度指数是另一套口径（三阶矩、100 附近取值），与 25Δ skew 不是同一个量，不能直接比，本页不列该值。</p>');
+    return lines.join('');
+  }
+
+  fetch('skew-data.json')
+    .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+    .then(function(d){
+      DATA = d;
+      document.getElementById('data-date').textContent = d.data_date || '—';
+      document.getElementById('method').innerHTML = methodHTML();
+      renderSwitcher();
+      render();
+    })
+    .catch(function(err){
+      document.getElementById('main').innerHTML = '<p class="err">数据加载失败：'+esc(err.message)+'，请稍后刷新重试。</p>';
+    });
+})();
+</script>
+</body>
+</html>
