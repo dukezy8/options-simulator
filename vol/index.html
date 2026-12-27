@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>八大宽基波动率 · qiquan.space</title>
+<style>
+:root{--bg:#0a0e13;--panel:#131a24;--line:#243044;--text:#e8edf4;--t2:#9fb0c3;--t3:#64768c;--amber:#f5a623;--red:#f6465d;--green:#2ebd85}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;font-size:15px;line-height:1.6}
+.wrap{max-width:860px;margin:0 auto;padding:20px 16px 40px}a{color:var(--amber);text-decoration:none}
+h1{font-size:21px;margin:0}.sub{color:var(--t2);font-size:13px;margin:4px 0 0}
+.chip{background:#182130;border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:12.5px;color:var(--t2)}
+.top{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:baseline}
+h2{font-size:16px;margin:26px 0 10px}
+table{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 6px;border-bottom:1px solid #1b2536;text-align:right;white-space:nowrap}
+th{color:var(--t3);font-weight:600}td:first-child,th:first-child{text-align:left}
+.scroll{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px 10px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}
+.grid button{min-height:42px;background:#16202e;color:#dbe6f2;border:1px solid #223145;border-radius:10px;cursor:pointer;font-size:14px}
+.grid button.active{background:var(--amber);color:#1a1206;border-color:var(--amber);font-weight:700}
+.cell{display:inline-block;min-width:52px;text-align:center;border-radius:6px;padding:3px 2px;margin:2px;font-size:12px;font-variant-numeric:tabular-nums}
+.row{display:flex;align-items:center;gap:8px;overflow-x:auto;padding:4px 0}
+.lab{min-width:118px;color:var(--t2);font-size:13px}
+.note{color:var(--t3);font-size:12.5px;margin-top:18px}
+.neg{color:var(--red)}.pos{color:var(--green)}
+</style></head><body><div class="wrap">
+<div class="top"><div><h1>八大宽基波动率</h1><p class="sub">今日市场排名 · IV曲面 · 期限与偏斜（只描述，不荐合约）</p></div>
+<span class="chip">数据日期 <b id="date">…</b></span></div>
+<h2>今日市场（按IVR排名）</h2>
+<div class="scroll"><table id="rank"><thead><tr><th>标的</th><th>IV30</th><th>IVR</th><th>skew25</th><th>VRP(IV-HV)</th><th>期限spread</th><th>PCR量</th></tr></thead><tbody></tbody></table></div>
+<h2>IV曲面（行权价 × 到期月，数字为IV%）</h2>
+<div class="grid" id="tabs"></div>
+<div class="scroll" id="surface"></div>
+<p class="note" id="note"></p>
+<p class="note"><a href="/">← qiquan.space</a> · <a href="/skew/">25Δ Skew</a></p>
+</div>
+<script>
+let D=null,cur='510300';
+const fmt=(v,s='')=>v==null?'—':v+s;
+const cls=v=>v==null?'':(v<0?'neg':'pos');
+function color(iv,lo,hi){const t=Math.max(0,Math.min(1,(iv-lo)/Math.max(1,hi-lo)));
+ return `background:rgba(246,70,93,${0.12+0.75*t});color:#fff`}
+function renderSurface(){
+ const s=D.surfaces[cur];let all=[];
+ s.expiries.forEach(e=>e.cells.forEach(c=>all.push(c.iv)));
+ const lo=Math.min(...all),hi=Math.max(...all);
+ let h=`<p class="sub">${s.name} ${cur} · 现价 ${s.spot} · 颜色越红IV越高（本标的 ${lo}–${hi}%）</p>`;
+ s.expiries.forEach(e=>{
+  h+=`<div class="row"><span class="lab">${e.expiry}<br>${e.dte}天</span><span>`;
+  e.cells.forEach(c=>{h+=`<span class="cell" style="${color(c.iv,lo,hi)}" title="行权价${c.strike} (${c.moneyness}%)">${c.iv}</span>`});
+  h+='</span></div>'});
+ document.getElementById('surface').innerHTML=h;
+ document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('active',b.dataset.c===cur));
+}
+fetch('vol-data.json').then(r=>r.json()).then(d=>{D=d;
+ document.getElementById('date').textContent=d.data_date;
+ document.getElementById('note').textContent=d.note+' 链快照日期 '+d.chain_date+'。';
+ document.querySelector('#rank tbody').innerHTML=d.ranking.map(r=>
+  `<tr><td>${r.name}<br><span style="color:var(--t3)">${r.code}</span></td><td>${fmt(r.iv30,'%')}</td><td><b>${fmt(r.ivr)}</b></td><td>${fmt(r.skew25)}</td><td class="${cls(r.vrp_iv_hv)}">${fmt(r.vrp_iv_hv)}</td><td class="${cls(r.term_spread)}">${fmt(r.term_spread)}</td><td>${fmt(r.pcr_vol)}</td></tr>`).join('');
+ document.getElementById('tabs').innerHTML=Object.keys(d.surfaces).map(c=>
+  `<button data-c="${c}" onclick="cur='${c}';renderSurface()">${d.surfaces[c].name.replace('ETF','')}<br>${c}</button>`).join('');
+ renderSurface();
+}).catch(e=>{document.getElementById('surface').textContent='数据加载失败';});
+</script></body></html>
