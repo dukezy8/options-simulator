@@ -22,6 +22,14 @@ th{color:var(--t3);font-weight:600}td:first-child,th:first-child{text-align:left
 .lab{min-width:118px;color:var(--t2);font-size:13px}
 .note{color:var(--t3);font-size:12.5px;margin-top:18px}
 .neg{color:var(--red)}.pos{color:var(--green)}
+textarea{width:100%;min-height:96px;background:#0d141f;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;font-family:ui-monospace,Menlo,monospace;font-size:13px}
+.btn{min-height:40px;background:#16202e;color:#dbe6f2;border:1px solid #223145;border-radius:10px;cursor:pointer;padding:6px 14px;font-size:14px;margin:4px 6px 4px 0}
+.btn.active{background:var(--amber);color:#1a1206;border-color:var(--amber);font-weight:700}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:10px 0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.card .k{color:var(--t3);font-size:12.5px}.card .v{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}
+.card .s{color:var(--t2);font-size:12px}
+td.worst{outline:2px solid var(--red);font-weight:700}
 </style></head><body><div class="wrap">
 <div class="top"><div><h1>八大宽基波动率</h1><p class="sub">今日市场排名 · IV曲面 · 期限与偏斜（只描述，不荐合约）</p></div>
 <span class="chip">数据日期 <b id="date">…</b></span></div>
@@ -30,6 +38,24 @@ th{color:var(--t3);font-weight:600}td:first-child,th:first-child{text-align:left
 <h2>IV曲面（行权价 × 到期月，数字为IV%）</h2>
 <div class="grid" id="tabs"></div>
 <div class="scroll" id="surface"></div>
+<h2>组合风险 · Greeks聚合 + 压力测试</h2>
+<p class="sub" id="riskSub">加载中…</p>
+<div>
+<button class="btn active" id="btnPaper" onclick="setSrc('paper')">隔夜桌纸上组合</button>
+<button class="btn" id="btnManual" onclick="setSrc('manual')">手动输入持仓</button>
+</div>
+<div id="manualBox" style="display:none">
+<p class="sub">每行一腿：<code>标的代码 P/C 行权价 到期日 张数</code>，张数负数=卖出、正数=买入。例：<code>510300 P 3.90 2027-01-27 -10</code>。只在你的浏览器本地计算，不上传、不保存。</p>
+<textarea id="manualText" placeholder="510300 P 3.90 2027-01-27 -10&#10;159915 P 2.10 2027-01-27 -5&#10;159915 C 2.67 2027-01-27 -5"></textarea>
+<button class="btn" onclick="calcRisk()">计算</button>
+<span class="sub" id="manualMsg"></span>
+</div>
+<div class="cards" id="greekCards"></div>
+<div class="scroll"><table id="greekTable"><thead><tr><th>标的</th><th>腿数</th><th>净张数</th><th>Delta(份)</th><th>Delta元/涨1%</th><th>Gamma(Delta变化/涨1%)</th><th>Vega(元/IV+1点)</th><th>Theta(元/天)</th></tr></thead><tbody></tbody></table></div>
+<h2>压力测试盈亏矩阵（元）</h2>
+<p class="sub">行=八只标的同幅涨跌（相关性=1尾部口径），列=IV同幅变化（百分点），瞬时冲击、剩余期限不变。红框=矩阵内最差格。</p>
+<div class="scroll"><table id="stress"><thead></thead><tbody></tbody></table></div>
+<p class="note" id="riskNote"></p>
 <p class="note" id="note"></p>
 <p class="note"><a href="/">← qiquan.space</a> · <a href="/skew/">25Δ Skew</a></p>
 </div>
@@ -51,6 +77,90 @@ function renderSurface(){
  document.getElementById('surface').innerHTML=h;
  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('active',b.dataset.c===cur));
 }
+// ---- 组合风险: BS Greeks + 压力测试 (r=2%, sigma=IV30平坦, 乘数10000) ----
+let riskSrc='paper';
+const MULT=10000, R=0.02;
+const N=x=>0.5*(1+erf(x/Math.SQRT2));
+function erf(x){const s=x<0?-1:1;x=Math.abs(x);const t=1/(1+0.3275911*x);
+ const y=1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*Math.exp(-x*x);
+ return s*y}
+const phi=x=>Math.exp(-x*x/2)/Math.sqrt(2*Math.PI);
+function bs(S,K,T,sig,cp){ // returns price per share + greeks
+ sig=Math.max(sig,0.001);T=Math.max(T,1/365);
+ const d1=(Math.log(S/K)+(R+sig*sig/2)*T)/(sig*Math.sqrt(T)), d2=d1-sig*Math.sqrt(T);
+ const disc=Math.exp(-R*T);
+ const price=cp==='C'?S*N(d1)-K*disc*N(d2):K*disc*N(-d2)-S*N(-d1);
+ const delta=cp==='C'?N(d1):N(d1)-1;
+ const gamma=phi(d1)/(S*sig*Math.sqrt(T));
+ const vega=S*phi(d1)*Math.sqrt(T); // per 1.00 vol
+ const theta=-(S*phi(d1)*sig)/(2*Math.sqrt(T))+(cp==='C'?-R*K*disc*N(d2):R*K*disc*N(-d2)); // per year
+ return {price,delta,gamma,vega,theta};
+}
+function legParams(leg){
+ const surf=D.surfaces[leg.etf]; if(!surf) return null;
+ const rank=D.ranking.find(r=>r.code===leg.etf);
+ const dte=Math.max(1,Math.round((new Date(leg.expiry)-new Date(D.data_date))/864e5));
+ return {S:surf.spot, sig:(rank?rank.iv30:20)/100, T:dte/365, name:surf.name};
+}
+function parseManual(){
+ const legs=[],errs=[];
+ document.getElementById('manualText').value.split('\n').forEach((ln,i)=>{
+  ln=ln.trim(); if(!ln) return;
+  const p=ln.split(/[\s,，]+/);
+  if(p.length<5){errs.push('第'+(i+1)+'行格式不对');return}
+  const etf=p[0], cp=/^(p|put|认沽)$/i.test(p[1])?'P':(/^(c|call|认购)$/i.test(p[1])?'C':null);
+  const strike=parseFloat(p[2]), qty=parseFloat(p[4]);
+  if(!D.surfaces[etf]||!cp||!(strike>0)||!qty||!/^\d{4}-\d{2}-\d{2}$/.test(p[3])){
+   errs.push('第'+(i+1)+'行无法识别');return}
+  legs.push({etf,cp,strike,expiry:p[3],qty,src:'手动'});
+ });
+ return {legs,errs};
+}
+function setSrc(s){riskSrc=s;
+ document.getElementById('btnPaper').classList.toggle('active',s==='paper');
+ document.getElementById('btnManual').classList.toggle('active',s==='manual');
+ document.getElementById('manualBox').style.display=s==='manual'?'block':'none';
+ calcRisk();
+}
+const fmtY=v=>(v<0?'−':'+')+Math.abs(Math.round(v)).toLocaleString('zh-CN');
+function calcRisk(){
+ if(!D||!D.risk) return;
+ let legs;
+ if(riskSrc==='paper'){legs=D.risk.paper.legs;}
+ else{const r=parseManual();legs=r.legs;
+  document.getElementById('manualMsg').textContent=r.errs.join('；')+(legs.length?'':' 请输入至少一腿');}
+ const byEtF={};let tot={legs:0,qty:0,delta:0,deltaY:0,gamma:0,vega:0,theta:0};
+ legs.forEach(leg=>{const pr=legParams(leg);if(!pr)return;
+  const g=bs(pr.S,leg.strike,pr.T,pr.sig,leg.cp),q=leg.qty*MULT;
+  const row=byEtF[leg.etf]||(byEtF[leg.etf]={name:pr.name,legs:0,qty:0,delta:0,deltaY:0,gamma:0,vega:0,theta:0});
+  [row,tot].forEach(a=>{a.legs++;a.qty+=leg.qty;a.delta+=q*g.delta;
+   a.deltaY+=q*g.delta*pr.S*0.01;a.gamma+=q*g.gamma*pr.S*0.01;
+   a.vega+=q*g.vega*0.01;a.theta+=q*g.theta/365;});
+ });
+ const card=(k,v,s)=>`<div class="card"><div class="k">${k}</div><div class="v ${v<0?'neg':'pos'}">${fmtY(v)}</div><div class="s">${s}</div></div>`;
+ document.getElementById('greekCards').innerHTML=
+  card('净Delta（元/标的涨1%）',tot.deltaY,'Delta当量 '+fmtY(tot.delta)+' 份')+
+  card('净Vega（元/IV涨1点）',tot.vega,tot.vega<0?'卖波动：IV涨亏钱':'买波动：IV涨赚钱')+
+  card('净Theta（元/天）',tot.theta,tot.theta>0?'时间流逝赚钱':'时间流逝亏钱')+
+  card('净Gamma（Delta份变化/涨1%）',tot.gamma,tot.gamma<0?'涨越涨Delta越负（卖方凸性）':'正凸性');
+ const grow=(name,a,bold)=>`<tr${bold?' style="font-weight:700"':''}><td>${name}</td><td>${a.legs}</td><td>${a.qty}</td><td>${fmtY(a.delta)}</td><td class="${a.deltaY<0?'neg':'pos'}">${fmtY(a.deltaY)}</td><td>${fmtY(a.gamma)}</td><td class="${a.vega<0?'neg':'pos'}">${fmtY(a.vega)}</td><td class="${a.theta<0?'neg':'pos'}">${fmtY(a.theta)}</td></tr>`;
+ document.querySelector('#greekTable tbody').innerHTML=
+  Object.keys(byEtF).sort().map(c=>grow(byEtF[c].name+' '+c,byEtF[c])).join('')+
+  (legs.length?grow('组合合计',tot,true):'<tr><td colspan="8">无持仓腿</td></tr>');
+ const shocks=[-8,-5,-3,0,3,5,8], ivs=[-10,-5,0,5,10];
+ const base=legs.map(leg=>{const pr=legParams(leg);
+  return pr?{leg,pr,p0:bs(pr.S,leg.strike,pr.T,pr.sig,leg.cp).price}:null}).filter(Boolean);
+ let worst=Infinity,worstKey='';
+ const cells=shocks.map(sh=>ivs.map(iv=>{
+  let pnl=0;base.forEach(({leg,pr,p0})=>{
+   pnl+=leg.qty*MULT*(bs(pr.S*(1+sh/100),leg.strike,pr.T,pr.sig+iv/100,leg.cp).price-p0);});
+  if(pnl<worst){worst=pnl;worstKey=sh+'/'+iv} return pnl;}));
+ document.querySelector('#stress thead').innerHTML=
+  '<tr><th>标的涨跌 \\ IV变化</th>'+ivs.map(iv=>`<th>${iv>0?'+':''}${iv}点</th>`).join('')+'</tr>';
+ document.querySelector('#stress tbody').innerHTML=shocks.map((sh,i)=>
+  `<tr><td><b>${sh>0?'+':''}${sh}%</b></td>`+cells[i].map((v,j)=>
+   `<td class="${v<0?'neg':'pos'}${worstKey===sh+'/'+ivs[j]?' worst':''}">${fmtY(v)}</td>`).join('')+'</tr>').join('');
+}
 fetch('vol-data.json').then(r=>r.json()).then(d=>{D=d;
  document.getElementById('date').textContent=d.data_date;
  document.getElementById('note').textContent=d.note+' 链快照日期 '+d.chain_date+'。';
@@ -59,5 +169,13 @@ fetch('vol-data.json').then(r=>r.json()).then(d=>{D=d;
  document.getElementById('tabs').innerHTML=Object.keys(d.surfaces).map(c=>
   `<button data-c="${c}" onclick="cur='${c}';renderSurface()">${d.surfaces[c].name.replace('ETF','')}<br>${c}</button>`).join('');
  renderSurface();
+ if(d.risk){
+  const real=d.risk.real,paper=d.risk.paper;
+  document.getElementById('riskSub').textContent=
+   (real.contracts===0?'实盘空仓（'+(real.file||'最新持仓文件')+'），默认展示隔夜桌纸上组合 '+paper.groups+' 组 / '+paper.legs.length+' 腿（每腿卖1张，纸上记账非实盘）。'
+    :'实盘持仓不公开嵌入本页；默认展示隔夜桌纸上组合 '+paper.groups+' 组，实盘请切「手动输入持仓」本地计算。');
+  document.getElementById('riskNote').textContent=d.risk.note+'。纸上组合日期 '+(paper.date||'—')+'。';
+  calcRisk();
+ }
 }).catch(e=>{document.getElementById('surface').textContent='数据加载失败';});
 </script></body></html>
